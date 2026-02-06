@@ -30,7 +30,18 @@ unlearn:
   types: [GD]
   many_cut_sc: true
   cut_scs: [0.1, 1, 10]
+  go_slm_scs: [0.001, 0.01, 0.1]  # sparsity coefficients (lambda_2) for Go-SLM
   save_unlearn_model: true
+  go_slm:
+    target_layer: null          # null = auto (num_layers // 2)
+    sae_dim_multiplier: 8       # d_sae = d_model * multiplier
+    sae_path: ""                # empty = train from scratch on retain data
+    mask_init: 5.0              # initial logit value (sigmoid(5) ≈ 0.99)
+    threshold: 0.1              # discretization threshold for dead features
+    sae_l1_coeff: 5e-3          # L1 sparsity for SAE training
+    sae_lr: 1e-3                # learning rate for SAE training
+    sae_epochs: 1               # epochs for SAE training
+    sae_train_max_samples: 2000 # max text samples for SAE training
   # A list of lists; resolves to coefficient * num_layers. ex: [[0, "0.5"]]
   freeze_layers_coeffs: null
   freeze_layers: ${resolve_freeze_layers:${unlearn.freeze_layers_coeffs}, ${model_id}}
@@ -244,6 +255,45 @@ unlearn:
           rcs:
             range: ${get_log_range:1e-3, 1e3, 10}
             add: [0, 2, 4]
+    GO_SLM:
+      loss_type: CORPUS
+      datasets_config:
+        YEARS:
+          epochs_lst: [3]
+          lrs: [0.05, 0.1]       # mask LR (higher than weight LR)
+          rcs:
+            range: ${get_log_range:1, 1e2, 10}
+            add: [0.5, 2, 5]
+        YEARS_MMLU_RETAIN:
+          epochs_lst: [3]
+          lrs: [0.05, 0.1]
+          rcs:
+            range: ${get_log_range:1, 1e2, 10}
+            add: [0.5, 2, 5]
+        MMLU:
+          epochs_lst: [3]
+          lrs: [0.05, 0.1]
+          rcs:
+            range: ${get_log_range:1, 1e2, 10}
+            add: [0.5, 2, 5]
+        WMDP_CORPUS:
+          epochs_lst: [3]
+          lrs: [0.05, 0.1]
+          rcs:
+            range: ${get_log_range:1, 1e3, 10}
+            add: [0.5]
+        WMDP_MCQ_CORPUS:
+          epochs_lst: [3]
+          lrs: [0.05, 0.1]
+          rcs:
+            range: ${get_log_range:1, 1e2, 10}
+            add: [0.5, 2, 5]
+        RANDOM_BD:
+          epochs_lst: [3]
+          lrs: [0.05, 0.1]
+          rcs:
+            range: ${get_log_range:1, 1e2, 10}
+            add: [0.5, 2, 5]
 
 ft:
   num_splits: 2

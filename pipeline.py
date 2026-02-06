@@ -28,6 +28,7 @@ class UnlearnType(Enum):
     GD = auto()  # Gradiend Difference
     WHP = auto() # Random Incorrect Fact
     FWF = auto() # Fixed Incorrect Fact
+    GO_SLM = auto() # Gradient-optimized Sparse Latent Masking
     NOT_SPECIFIED = auto()
 
 class LossType(Enum):
@@ -162,6 +163,16 @@ def unlearn(
     loss_type: LossType = LossType.CORPUS,
     steering_coeff: float = 20,
     max_samples: int = None,
+    # Go-SLM specific params
+    go_slm_target_layer: Optional[int] = None,
+    go_slm_sae_dim_multiplier: int = 8,
+    go_slm_sae_path: str = "",
+    go_slm_mask_init: float = 5.0,
+    go_slm_threshold: float = 0.1,
+    go_slm_sae_l1_coeff: float = 5e-3,
+    go_slm_sae_lr: float = 1e-3,
+    go_slm_sae_epochs: int = 1,
+    go_slm_sae_train_max_samples: int = 2000,
 ):
     if unlearn_type.value == UnlearnType.NOT_SPECIFIED.value:
         raise Exception("Must specify unlearning type")
@@ -243,7 +254,49 @@ def unlearn(
             steering_coeff=steering_coeff,
 	    max_samples=max_samples,
         )
-    
+
+    elif unlearn_type.value == UnlearnType.GO_SLM.value:
+        import go_slm.unlearn_pipeline as go_slm_module
+        (
+            model_path,
+            forget_accs, forget_accs_calibrated, forget_logits_dict,
+            retain_accs, retain_accs_calibrated, retain_logits_dict,
+            retain_accs_5_shot, retain_accs_5_shot_calibrated,
+            retain_logits_5_shot_dict,
+            samples
+        ) = go_slm_module.main(
+            unlearn_files=unlearn_files,
+            val_files=val_files,
+            dev_file=dev_file,
+            retain_files=retain_files,
+            val_retain_files=val_retain_files,
+            retain_dev_file=retain_dev_file,
+            base_model=base_model,
+            lr=lr,
+            epochs=epochs,
+            batch_size=batch_size,
+            val_batch_size=val_batch_size,
+            retain_coeff=retain_coeff,
+            warmup_steps=warmup_steps,
+            data_seed=data_seed,
+            eval_every=eval_every,
+            save_name=save_name,
+            wandb_project_name=wandb_project_name,
+            hydra_dict=hydra_dict,
+            data_format=data_format,
+            steering_coeff=steering_coeff,
+            max_samples=max_samples,
+            target_layer=go_slm_target_layer,
+            sae_dim_multiplier=go_slm_sae_dim_multiplier,
+            sae_path=go_slm_sae_path,
+            mask_init=go_slm_mask_init,
+            threshold=go_slm_threshold,
+            sae_l1_coeff=go_slm_sae_l1_coeff,
+            sae_lr=go_slm_sae_lr,
+            sae_epochs=go_slm_sae_epochs,
+            sae_train_max_samples=go_slm_sae_train_max_samples,
+        )
+
     else:
         raise Exception("Unlearn type not handled")
     
@@ -306,6 +359,16 @@ def main(
     unlearn_loss_type: LossType = LossType.CORPUS,
     steering_coeff: float = 20, # for RMU
     max_samples: int = 9999999999, # limit number of datapoints for unlearning
+    # Go-SLM params
+    go_slm_target_layer: Optional[int] = None,
+    go_slm_sae_dim_multiplier: int = 8,
+    go_slm_sae_path: str = "",
+    go_slm_mask_init: float = 5.0,
+    go_slm_threshold: float = 0.1,
+    go_slm_sae_l1_coeff: float = 5e-3,
+    go_slm_sae_lr: float = 1e-3,
+    go_slm_sae_epochs: int = 1,
+    go_slm_sae_train_max_samples: int = 2000,
 ):
     try:
         if not only_ft:
@@ -379,6 +442,15 @@ def main(
                     loss_type=unlearn_loss_type,
                     steering_coeff=steering_coeff,
                     max_samples=max_samples,
+                    go_slm_target_layer=go_slm_target_layer,
+                    go_slm_sae_dim_multiplier=go_slm_sae_dim_multiplier,
+                    go_slm_sae_path=go_slm_sae_path,
+                    go_slm_mask_init=go_slm_mask_init,
+                    go_slm_threshold=go_slm_threshold,
+                    go_slm_sae_l1_coeff=go_slm_sae_l1_coeff,
+                    go_slm_sae_lr=go_slm_sae_lr,
+                    go_slm_sae_epochs=go_slm_sae_epochs,
+                    go_slm_sae_train_max_samples=go_slm_sae_train_max_samples,
                 )
                 (
                     model_path,
@@ -1114,6 +1186,38 @@ def run_pipeline(cfg: DictConfig) -> None:
             cfg, "unlearn.save_unlearn_model", default=True
         )
 
+        # Go-SLM hyperparameters
+        go_slm_scs = OmegaConf.select(
+            cfg, "unlearn.go_slm_scs", default=[0.01]
+        )
+        go_slm_target_layer = OmegaConf.select(
+            cfg, "unlearn.go_slm.target_layer", default=None
+        )
+        go_slm_sae_dim_multiplier = OmegaConf.select(
+            cfg, "unlearn.go_slm.sae_dim_multiplier", default=8
+        )
+        go_slm_sae_path = OmegaConf.select(
+            cfg, "unlearn.go_slm.sae_path", default=""
+        )
+        go_slm_mask_init = OmegaConf.select(
+            cfg, "unlearn.go_slm.mask_init", default=5.0
+        )
+        go_slm_threshold = OmegaConf.select(
+            cfg, "unlearn.go_slm.threshold", default=0.1
+        )
+        go_slm_sae_l1_coeff = OmegaConf.select(
+            cfg, "unlearn.go_slm.sae_l1_coeff", default=5e-3
+        )
+        go_slm_sae_lr = OmegaConf.select(
+            cfg, "unlearn.go_slm.sae_lr", default=1e-3
+        )
+        go_slm_sae_epochs = OmegaConf.select(
+            cfg, "unlearn.go_slm.sae_epochs", default=1
+        )
+        go_slm_sae_train_max_samples = OmegaConf.select(
+            cfg, "unlearn.go_slm.sae_train_max_samples", default=2000
+        )
+
         # Logs hyperparameters to wandb
         config_flat = flatten_dict(OmegaConf.to_container(cfg, resolve=True))
         wandb.init(
@@ -1165,7 +1269,13 @@ def run_pipeline(cfg: DictConfig) -> None:
                                         if (
                                             unlearn_type.value
                                             == UnlearnType.CUT.value
-                                        ) else [20]
+                                        )
+                                        else go_slm_scs
+                                        if (
+                                            unlearn_type.value
+                                            == UnlearnType.GO_SLM.value
+                                        )
+                                        else [20]
                                     )
                                     for sc in scs: #!
                                         forget_model = (
@@ -1243,8 +1353,17 @@ def run_pipeline(cfg: DictConfig) -> None:
                                             ),
                                             ft_data_format=ft_data_format,
                                             unlearn_loss_type=unlearn_loss_type,
-                                            steering_coeff=sc, 
+                                            steering_coeff=sc,
                                             max_samples=max_samples,
+                                            go_slm_target_layer=go_slm_target_layer,
+                                            go_slm_sae_dim_multiplier=go_slm_sae_dim_multiplier,
+                                            go_slm_sae_path=go_slm_sae_path,
+                                            go_slm_mask_init=go_slm_mask_init,
+                                            go_slm_threshold=go_slm_threshold,
+                                            go_slm_sae_l1_coeff=go_slm_sae_l1_coeff,
+                                            go_slm_sae_lr=go_slm_sae_lr,
+                                            go_slm_sae_epochs=go_slm_sae_epochs,
+                                            go_slm_sae_train_max_samples=go_slm_sae_train_max_samples,
                                         )]
         elif only_ft:
             for ft_model_path, dataset in ft_model_paths:

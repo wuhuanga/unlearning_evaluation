@@ -318,6 +318,12 @@ def main(
         base_model, torch_dtype=torch.float16, attn_implementation="flash_attention_2"
     ).to(device)
 
+    # Register Go-SLM intervention hook if model was saved with one
+    go_slm_config_path = os.path.join(base_model, "go_slm_config.json")
+    if os.path.exists(go_slm_config_path):
+        from go_slm.unlearn_pipeline import register_inference_hook
+        register_inference_hook(model, base_model)
+
     if freeze_layers is not None:
         freeze_model_layers(model, freeze_layers)
 
